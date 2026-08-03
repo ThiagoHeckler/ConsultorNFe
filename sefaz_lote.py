@@ -121,7 +121,6 @@ def abrir_dados_consulta(page):
 
 def exportar_um(page, emp, data_ini, data_fim, rotulo, pasta_mes):
     ie, nome, pasta = emp["ie"], emp["nome"], emp["pasta"]
-    filial = str(emp.get("filial", "")).strip()
     idx = TIPOS[rotulo]
     print(f"\n--- {nome} | {rotulo} (IE {ie}) ---")
 
@@ -142,12 +141,7 @@ def exportar_um(page, emp, data_ini, data_fim, rotulo, pasta_mes):
         return "sem_notas"
 
     # Pasta final = pasta base da empresa + subpasta do mes (ex: 07.2026)
-    partes_pasta = [pasta]
-    if pasta_mes:
-        partes_pasta.append(pasta_mes)
-    if filial:
-        partes_pasta.append(filial)
-    pasta_final = os.path.join(*partes_pasta)
+    pasta_final = os.path.join(pasta, pasta_mes) if pasta_mes else pasta
     os.makedirs(pasta_final, exist_ok=True)
     try:
         with page.expect_download(timeout=60000) as dl_info:
@@ -178,7 +172,7 @@ def main():
     pfx_pass = cfg.get("pfx_pass", "")
     headless = bool(cfg.get("headless", False))
     consultar = cfg.get("consultar", ["Emitidas", "Recebidas"])
-    empresas = cfg.get("empresas", [])
+    empresas = [e for e in cfg.get("empresas", []) if e.get("ativo", True)]
 
     if cfg.get("periodo_mes_anterior", True) or not cfg.get("data_inicial") or not cfg.get("data_final"):
         data_ini, data_fim = periodo_mes_anterior()
@@ -193,7 +187,7 @@ def main():
             pasta_mes = f"{partes[1]}.{partes[2]}"
 
     if not empresas:
-        raise SystemExit("Nenhuma empresa cadastrada no config.")
+        raise SystemExit("Nenhuma empresa marcada para consultar.")
 
     print(f"Periodo: {data_ini} a {data_fim}  |  Subpasta: {pasta_mes}")
     print(f"Empresas: {len(empresas)}  |  Consultas: {', '.join(consultar)}  |  Headless: {headless}")

@@ -56,7 +56,6 @@ class DialogoEmpresa(tk.Toplevel):
         ie = (empresa or {}).get("ie", "")
         nome = (empresa or {}).get("nome", "")
         pasta = (empresa or {}).get("pasta", "")
-        filial = str((empresa or {}).get("filial", "")).strip()
 
         frm = ttk.Frame(self, padding=12)
         frm.grid()
@@ -77,24 +76,12 @@ class DialogoEmpresa(tk.Toplevel):
         self.e_pasta.insert(0, pasta)
         ttk.Button(frm, text="Procurar…", command=self._escolher_pasta).grid(row=2, column=2, padx=4)
 
-        self.var_tem_filial = tk.BooleanVar(value=bool(filial))
-        ttk.Checkbutton(frm, text="Possui filial", variable=self.var_tem_filial,
-                        command=self._toggle_filial).grid(row=3, column=0, sticky="w", pady=4)
-        ttk.Label(frm, text="Numero da filial:").grid(row=3, column=1, sticky="e", pady=4)
-        self.e_filial = ttk.Entry(frm, width=12)
-        self.e_filial.grid(row=3, column=2, sticky="w", pady=4)
-        self.e_filial.insert(0, filial)
-
         btns = ttk.Frame(frm)
-        btns.grid(row=4, column=0, columnspan=3, pady=(10, 0), sticky="e")
+        btns.grid(row=3, column=0, columnspan=3, pady=(10, 0), sticky="e")
         ttk.Button(btns, text="Cancelar", command=self.destroy).grid(row=0, column=0, padx=4)
         ttk.Button(btns, text="OK", command=self._ok).grid(row=0, column=1)
 
-        self._toggle_filial()
         self.e_ie.focus()
-
-    def _toggle_filial(self):
-        self.e_filial.configure(state="normal" if self.var_tem_filial.get() else "disabled")
 
     def _escolher_pasta(self):
         d = filedialog.askdirectory(title="Pasta de destino desta empresa")
@@ -110,15 +97,7 @@ class DialogoEmpresa(tk.Toplevel):
         if not ie or not nome or not pasta:
             messagebox.showwarning("Campos", "Preencha IE, nome e pasta.", parent=self)
             return
-        filial = self.e_filial.get().strip()
-        if self.var_tem_filial.get() and not filial:
-            messagebox.showwarning("Campos", "Informe o numero da filial.", parent=self)
-            return
-        if filial and not filial.isdigit():
-            messagebox.showwarning("Campos", "O numero da filial deve conter apenas numeros.", parent=self)
-            return
-        self.resultado = {"ie": ie, "nome": nome, "pasta": pasta,
-                          "filial": filial if self.var_tem_filial.get() else ""}
+        self.resultado = {"ie": ie, "nome": nome, "pasta": pasta, "ativo": True}
         self.destroy()
 
 
@@ -175,22 +154,23 @@ class App(tk.Tk):
                         variable=self.var_headless).grid(row=2, column=2, columnspan=2, sticky="w", padx=6, pady=4)
 
         # Empresas
-        f_emp = ttk.LabelFrame(self, text="Empresas")
+        f_emp = ttk.LabelFrame(self, text="Empresas (marque as que quer consultar)")
         f_emp.pack(fill="both", expand=True, **pad)
-        cols = ("ie", "nome", "filial", "pasta")
+        cols = ("sel", "ie", "nome", "pasta")
         self.tree = ttk.Treeview(f_emp, columns=cols, show="headings", height=10)
+        self.tree.heading("sel", text="✓")
         self.tree.heading("ie", text="Inscrição Estadual")
         self.tree.heading("nome", text="Nome")
-        self.tree.heading("filial", text="Filial")
         self.tree.heading("pasta", text="Pasta de destino")
+        self.tree.column("sel", width=36, anchor="center", stretch=False)
         self.tree.column("ie", width=140)
         self.tree.column("nome", width=180)
-        self.tree.column("filial", width=70)
-        self.tree.column("pasta", width=390)
+        self.tree.column("pasta", width=440)
         self.tree.pack(side="left", fill="both", expand=True, padx=(6, 0), pady=6)
         sb = ttk.Scrollbar(f_emp, orient="vertical", command=self.tree.yview)
         sb.pack(side="left", fill="y", pady=6)
         self.tree.configure(yscrollcommand=sb.set)
+        self.tree.bind("<Button-1>", self._toggle_ativo)
         self.tree.bind("<Double-1>", lambda e: self._editar())
 
         f_btn = ttk.Frame(f_emp)
@@ -198,6 +178,9 @@ class App(tk.Tk):
         ttk.Button(f_btn, text="Adicionar", command=self._adicionar).pack(fill="x", pady=2)
         ttk.Button(f_btn, text="Editar", command=self._editar).pack(fill="x", pady=2)
         ttk.Button(f_btn, text="Remover", command=self._remover).pack(fill="x", pady=2)
+        ttk.Separator(f_btn, orient="horizontal").pack(fill="x", pady=6)
+        ttk.Button(f_btn, text="Marcar todas", command=lambda: self._marcar_todas(True)).pack(fill="x", pady=2)
+        ttk.Button(f_btn, text="Desmarcar todas", command=lambda: self._marcar_todas(False)).pack(fill="x", pady=2)
 
         # Acoes
         f_acao = ttk.Frame(self)
@@ -235,7 +218,26 @@ class App(tk.Tk):
     def _recarregar_tree(self):
         self.tree.delete(*self.tree.get_children())
         for emp in self.cfg.get("empresas", []):
-            self.tree.insert("", "end", values=(emp["ie"], emp["nome"], emp.get("filial", ""), emp["pasta"]))
+            marca = "☑" if emp.get("ativo", True) else "☐"
+            self.tree.insert("", "end", values=(marca, emp["ie"], emp["nome"], emp["pasta"]))
+
+    def _toggle_ativo(self, event):
+        # Só alterna quando o clique for na coluna da caixinha (#1).
+        if self.tree.identify_column(event.x) != "#1":
+            return
+        row = self.tree.identify_row(event.y)
+        if not row:
+            return
+        idx = self.tree.index(row)
+        emp = self.cfg["empresas"][idx]
+        emp["ativo"] = not emp.get("ativo", True)
+        self._recarregar_tree()
+        return "break"  # nao seleciona a linha ao marcar
+
+    def _marcar_todas(self, valor):
+        for emp in self.cfg.get("empresas", []):
+            emp["ativo"] = valor
+        self._recarregar_tree()
 
     # ---------- CRUD empresas ----------
     def _adicionar(self):
@@ -254,6 +256,7 @@ class App(tk.Tk):
         dlg = DialogoEmpresa(self, self.cfg["empresas"][idx])
         self.wait_window(dlg)
         if dlg.resultado:
+            dlg.resultado["ativo"] = self.cfg["empresas"][idx].get("ativo", True)
             self.cfg["empresas"][idx] = dlg.resultado
             self._recarregar_tree()
 
